@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kalianpur Grid">
+<title>Kalianpur Grid</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px -apple-system,sans-serif;margin:0;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px}
+h1{font-size:17px}small,.l{opacity:.65;font-size:13px}
+.v{font:600 40px ui-monospace,Menlo,monospace;margin:0 0 16px}
+button{font:inherit;width:100%;padding:14px;margin-top:12px;border-radius:12px;border:1px solid #8886;background:none;color:inherit}
+</style></head><body>
+<h1>Kalianpur 1975 · India zone I</h1>
+<div class="l">Easting (m)</div><div class="v" id="e">-</div>
+<div class="l">Northing (m)</div><div class="v" id="n">-</div>
+<div class="l">Elevation (m, GPS)</div><div class="v" id="h">-</div>
+<div class="l" id="ha"></div>
+<p id="s" role="status">Waiting for location…</p>
+<button id="c">Copy grid</button>
+<p><small>Computed on this phone. Three-parameter datum shift; check against a local control point before survey or operational use.</small></p>
+<script>
+const rad = d => d * Math.PI / 180;
+
+function toGrid(latW, lonW) {
+  // WGS 84 -> Kalianpur 1975 (three-parameter shift 295, 736, 257)
+  const a1 = 6378137, f1 = 1 / 298.257223563, e1 = f1 * (2 - f1);
+  const N1 = a1 / Math.sqrt(1 - e1 * Math.sin(rad(latW)) ** 2);
+  const X = N1 * Math.cos(rad(latW)) * Math.cos(rad(lonW)) - 295;
+  const Y = N1 * Math.cos(rad(latW)) * Math.sin(rad(lonW)) - 736;
+  const Z = N1 * (1 - e1) * Math.sin(rad(latW)) - 257;
+
+  const a = 6377299.151, f = 1 / 300.8017255, e2 = f * (2 - f), e = Math.sqrt(e2);
+  const p = Math.hypot(X, Y);
+  let lat = Math.atan2(Z, p * (1 - e2));
+  for (let i = 0; i < 10; i++) {
+    const N = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+    lat = Math.atan2(Z + e2 * N * Math.sin(lat), p);
+  }
+  const lon = Math.atan2(Y, X);
+
+  // Lambert conformal conic, one standard parallel
+  const p0 = rad(32.5), l0 = rad(68), k = 0.99878641;
+  const t = q => Math.tan(Math.PI / 4 - q / 2) /
+    Math.pow((1 - e * Math.sin(q)) / (1 + e * Math.sin(q)), e / 2);
+  const n = Math.sin(p0);
+  const m0 = Math.cos(p0) / Math.sqrt(1 - e2 * Math.sin(p0) ** 2);
+  const F = m0 / (n * Math.pow(t(p0), n));
+  const r = q => a * F * k * Math.pow(t(q), n);
+  const th = n * (lon - l0);
+  return {
+    e: Math.round(2743195.5 + r(lat) * Math.sin(th)),
+    n: Math.round(914398.5 + r(p0) - r(lat) * Math.cos(th))
+  };
+}
+
+
+const $=i=>document.getElementById(i);let g=null,last=0,acc=0;
+function ok(p){const c=p.coords;last=p.timestamp;acc=c.accuracy;
+ const alt=Number.isFinite(c.altitude);$("h").textContent=alt?Math.round(c.altitude):"-";
+ $("ha").textContent=!alt?"Device reported no elevation":Number.isFinite(c.altitudeAccuracy)?"Vertical accuracy ±"+Math.round(c.altitudeAccuracy)+" m":"Vertical accuracy unknown";
+ if(c.latitude<28||c.latitude>35.51||c.longitude<70.35||c.longitude>81.64){g=null;$("e").textContent=$("n").textContent="-";$("s").textContent="Outside zone I";return}
+ g=toGrid(c.latitude,c.longitude);$("e").textContent=g.e;$("n").textContent=g.n;age()}
+function age(){if(g)$("s").textContent="Accuracy ±"+Math.round(acc)+" m · fix "+Math.max(0,Math.round((Date.now()-last)/1000))+" s old"}
+function bad(x){$("s").textContent=x.code===1?"Location denied. Allow it in Settings, then reopen.":"No location fix yet. Move to open sky."}
+let w;function start(){if(!navigator.geolocation){$("s").textContent="Location unavailable";return}
+ if(w!==undefined)navigator.geolocation.clearWatch(w);
+ w=navigator.geolocation.watchPosition(ok,bad,{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
+$("c").onclick=()=>{if(!g)return;navigator.clipboard.writeText("E "+g.e+" m, N "+g.n+" m (Kalianpur 1975, India zone I)"+($("h").textContent==="-"?"":", elevation "+$("h").textContent+" m (GPS)")).then(()=>$("c").textContent="Copied",()=>$("c").textContent="Copy failed");setTimeout(()=>$("c").textContent="Copy grid",2000)};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)start()});
+setInterval(age,1000);start();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
